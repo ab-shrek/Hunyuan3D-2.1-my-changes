@@ -14,7 +14,7 @@
 
 import os
 import cv2
-import bpy
+import trimesh
 import math
 import numpy as np
 from io import StringIO
@@ -197,64 +197,24 @@ def save_mesh(mesh_path, vtx_pos, pos_idx, vtx_uv, uv_idx, texture, metallic=Non
     )
 
 
-def _setup_blender_scene():
-    """Setup Blender scene for conversion."""
-    if "convert" not in bpy.data.scenes:
-        bpy.data.scenes.new("convert")
-    bpy.context.window.scene = bpy.data.scenes["convert"]
-
-
-def _clear_scene_objects():
-    """Clear all objects from current Blender scene."""
-    for obj in bpy.context.scene.objects:
-        obj.select_set(True)
-        bpy.data.objects.remove(obj, do_unlink=True)
-
-
-def _select_mesh_objects():
-    """Select all mesh objects in scene."""
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in bpy.context.scene.objects:
-        if obj.type == "MESH":
-            obj.select_set(True)
-
-
-def _merge_vertices_if_needed(merge_vertices: bool):
+def _merge_vertices_if_needed(mesh: trimesh.Trimesh, merge_vertices: bool) -> trimesh.Trimesh:
     """Merge duplicate vertices if requested."""
     if not merge_vertices:
-        return
-
-    for obj in bpy.context.selected_objects:
-        if obj.type == "MESH":
-            bpy.context.view_layer.objects.active = obj
-            bpy.ops.object.mode_set(mode="EDIT")
-            bpy.ops.mesh.select_all(action="SELECT")
-            bpy.ops.mesh.remove_doubles()
-            bpy.ops.object.mode_set(mode="OBJECT")
+        return mesh
+    # trimesh automatically merges duplicate vertices on load
+    # but we can explicitly merge them if needed
+    return mesh.merge_vertices()
 
 
-def _apply_shading(shade_type: str, auto_smooth_angle: float):
-    """Apply shading to selected objects."""
-    shading_ops = {
-        "SMOOTH": lambda: bpy.ops.object.shade_smooth(),
-        "FLAT": lambda: bpy.ops.object.shade_flat(),
-        "AUTO_SMOOTH": lambda: _apply_auto_smooth(auto_smooth_angle),
-    }
-
-    if shade_type in shading_ops:
-        shading_ops[shade_type]()
-
-
-def _apply_auto_smooth(auto_smooth_angle: float):
-    """Apply auto smooth based on Blender version."""
-    angle_rad = math.radians(auto_smooth_angle)
-
-    if bpy.app.version < (4, 1, 0):
-        bpy.ops.object.shade_smooth(use_auto_smooth=True, auto_smooth_angle=angle_rad)
-    elif bpy.app.version < (4, 2, 0):
-        bpy.ops.object.shade_smooth_by_angle(angle=angle_rad)
-    else:
-        bpy.ops.object.shade_auto_smooth(angle=angle_rad)
+def _apply_shading(mesh: trimesh.Trimesh, shade_type: str, auto_smooth_angle: float) -> trimesh.Trimesh:
+    """Apply shading to mesh (trimesh doesn't support shading modes, but we can compute smooth normals)."""
+    if shade_type == "SMOOTH" or shade_type == "AUTO_SMOOTH":
+        # Compute vertex normals for smooth shading
+        mesh.vertex_normals
+    elif shade_type == "FLAT":
+        # Flat shading uses face normals (default in trimesh)
+        pass
+    return mesh
 
 
 def convert_obj_to_glb(
@@ -264,21 +224,36 @@ def convert_obj_to_glb(
     auto_smooth_angle: float = 60,
     merge_vertices: bool = False,
 ) -> bool:
-    """Convert OBJ file to GLB format using Blender."""
+    """Convert OBJ file to GLB format using trimesh."""
     try:
-        _setup_blender_scene()
-        _clear_scene_objects()
-
-        # Import OBJ file
-        bpy.ops.wm.obj_import(filepath=obj_path)
-        _select_mesh_objects()
-
-        # Process meshes
-        _merge_vertices_if_needed(merge_vertices)
-        _apply_shading(shade_type, auto_smooth_angle)
-
-        # Export to GLB
-        bpy.ops.export_scene.gltf(filepath=glb_path, use_active_scene=True)
+        # Load OBJ file with trimesh
+        mesh = trimesh.load(obj_path, process=False)
+        
+        # Handle scene (multiple meshes) or single mesh
+        if isinstance(mesh, trimesh.Scene):
+            # Process all meshes in the scene
+            meshes_to_export = []
+            for name, geometry in mesh.geometry.items():
+                if isinstance(geometry, trimesh.Trimesh):
+                    processed_mesh = _merge_vertices_if_needed(geometry, merge_vertices)
+                    processed_mesh = _apply_shading(processed_mesh, shade_type, auto_smooth_angle)
+                    meshes_to_export.append(processed_mesh)
+            # Create a new scene with processed meshes
+            export_scene = trimesh.Scene(meshes_to_export)
+            export_scene.export(glb_path)
+        elif isinstance(mesh, trimesh.Trimesh):
+            # Single mesh
+            processed_mesh = _merge_vertices_if_needed(mesh, merge_vertices)
+            processed_mesh = _apply_shading(processed_mesh, shade_type, auto_smooth_angle)
+            processed_mesh.export(glb_path)
+        else:
+            # Handle other geometry types
+            if hasattr(mesh, 'export'):
+                mesh.export(glb_path)
+            else:
+                return False
+        
         return True
-    except Exception:
+    except Exception as e:
+        print(f"Error converting OBJ to GLB: {e}")
         return False

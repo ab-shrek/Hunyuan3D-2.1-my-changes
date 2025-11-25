@@ -38,11 +38,17 @@ class Hunyuan3DPaintConfig:
     def __init__(self, max_num_view, resolution):
         self.device = "cuda"
 
-        self.multiview_cfg_path = "hy3dpaint/cfgs/hunyuan-paint-pbr.yaml"
+        import os
+        # Get the directory where this file is located
+        hy3dpaint_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        # Use absolute paths for all file paths
+        self.multiview_cfg_path = os.path.join(hy3dpaint_dir, "cfgs", "hunyuan-paint-pbr.yaml")
         self.custom_pipeline = "hunyuanpaintpbr"
         self.multiview_pretrained_path = "tencent/Hunyuan3D-2.1"
         self.dino_ckpt_path = "facebook/dinov2-giant"
-        self.realesrgan_ckpt_path = "ckpt/RealESRGAN_x4plus.pth"
+        # Use absolute path for RealESRGAN checkpoint
+        self.realesrgan_ckpt_path = os.path.join(hy3dpaint_dir, "ckpt", "RealESRGAN_x4plus.pth")
 
         self.raster_mode = "cr"
         self.bake_mode = "back_sample"

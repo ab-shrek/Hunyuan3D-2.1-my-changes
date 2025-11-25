@@ -370,6 +370,13 @@ class MeshRender:
 
         self.raster_mode = raster_mode
         if self.raster_mode == "cr":
+            import sys
+            import os
+            # Ensure custom_rasterizer is imported from the correct path
+            custom_rasterizer_path = os.path.join(os.path.dirname(__file__), '..', 'custom_rasterizer')
+            custom_rasterizer_path = os.path.abspath(custom_rasterizer_path)
+            if custom_rasterizer_path not in sys.path:
+                sys.path.insert(0, custom_rasterizer_path)
             import custom_rasterizer as cr
 
             self.raster = cr
